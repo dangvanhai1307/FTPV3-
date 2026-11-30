@@ -167,23 +167,134 @@ bool FtpClient::openPassiveChannel()
 // C2 - xem seq_c2_pwd.mmd. Gui "PWD", doi ma 257, lay duong dan trong cap dau nhay kep.
 bool FtpClient::pwd(string& path)
 {
-    cerr << "TODO: pwd" << endl;
-    return false;
+    if (!loggedIn)
+    {
+        cout << "Chua dang nhap." << endl;
+        return false;
+    }
+
+    string reply;
+    int code = sendCommand("PWD", reply);
+    if (code != 257)
+    {
+        if (code >= 0) cout << reply;
+        return false;
+    }
+
+    size_t l = reply.find('"');
+    size_t r = reply.rfind('"');
+    if (l != string::npos && r != string::npos && r > l)
+        path = reply.substr(l + 1, r - l - 1);
+    else
+        path = reply;
+
+    return true;
 }
 
 // C3 - xem seq_c3_cd.mmd. Gui "CWD <dir>", doi ma 250 (550 neu khong ton tai).
 bool FtpClient::cd(const string& dir)
 {
-    cerr << "TODO: cd" << endl;
-    return false;
+    if (!loggedIn)
+    {
+        cout << "Chua dang nhap." << endl;
+        return false;
+    }
+
+    string reply;
+    int code = sendCommand("CWD " + dir, reply);
+    if (code != 250)
+    {
+        if (code >= 0) cout << reply;
+        return false;
+    }
+    return true;
 }
 
 // C4 - xem seq_c4_put.mmd. openPassiveChannel -> TYPE I (200) -> STOR (150)
 //      -> doc tep, dataClient.sendDataBuffer -> dataClient.close() -> doc 226.
 bool FtpClient::put(const string& localFile, const string& remoteDir)
 {
-    cerr << "TODO: put" << endl;
-    return false;
+    if (!loggedIn)
+    {
+        cout << "Chua dang nhap." << endl;
+        return false;
+    }
+
+    ifstream in(localFile.c_str(), ios::binary);
+    if (!in)
+    {
+        cout << "Khong mo duoc tep cuc bo: " << localFile << endl;
+        return false;
+    }
+
+    size_t pos = localFile.find_last_of("/\\");
+    string fileName = (pos == string::npos) ? localFile : localFile.substr(pos + 1);
+
+    string remotePath;
+    if (remoteDir.empty() || remoteDir == ".")
+        remotePath = fileName;
+    else if (remoteDir[remoteDir.size() - 1] == '/')
+        remotePath = remoteDir + fileName;
+    else
+        remotePath = remoteDir + "/" + fileName;
+
+    if (!openPassiveChannel())
+    {
+        in.close();
+        return false;
+    }
+
+    string reply;
+    int code = sendCommand("TYPE I", reply);
+    if (code != 200)
+    {
+        if (code >= 0) cout << reply;
+        dataClient.close();
+        in.close();
+        return false;
+    }
+
+    code = sendCommand("STOR " + remotePath, reply);
+    if (code != 150 && code != 125)
+    {
+        if (code >= 0) cout << reply;
+        dataClient.close();
+        in.close();
+        return false;
+    }
+
+    char buf[4096];
+    unsigned long total = 0;
+    while (in.read(buf, sizeof(buf)) || in.gcount() > 0)
+    {
+        streamsize n = in.gcount();
+        if (n > 0)
+        {
+            dataClient.sendDataBuffer(buf, (unsigned int)n);
+            total += (unsigned long)n;
+        }
+    }
+
+    in.close();
+    dataClient.close();
+
+    code = readReply(reply);
+    if (code < 0)
+    {
+        TcpClient::close();
+        loggedIn = false;
+        cout << "Mat ket noi toi Server." << endl;
+        return false;
+    }
+
+    if (code != 226 && code != 250)
+    {
+        cout << reply;
+        return false;
+    }
+
+    cout << "Da gui " << total << " byte." << endl;
+    return true;
 }
 
 // C5 - xem seq_c5_download.mmd
@@ -271,6 +382,26 @@ bool FtpClient::get(const string& remotePath, const string& localPath)
 // C6 - xem seq_c6_rename.mmd. "RNFR <oldName>" (350) roi "RNTO <newName>" (250).
 bool FtpClient::rename(const string& oldName, const string& newName)
 {
-    cerr << "TODO: rename" << endl;
-    return false;
+    if (!loggedIn)
+    {
+        cout << "Chua dang nhap." << endl;
+        return false;
+    }
+
+    string reply;
+    int code = sendCommand("RNFR " + oldName, reply);
+    if (code != 350)
+    {
+        if (code >= 0) cout << reply;
+        return false;
+    }
+
+    code = sendCommand("RNTO " + newName, reply);
+    if (code != 250)
+    {
+        if (code >= 0) cout << reply;
+        return false;
+    }
+
+    return true;
 }
