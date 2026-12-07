@@ -17,7 +17,7 @@ CmdLineInterface::CmdLineInterface(const string prompt)
     bRunning = false;
 }
 
-// Xoa man hinh
+
 void CmdLineInterface::clearScreen()
 {
     system("cls");
@@ -28,7 +28,7 @@ void CmdLineInterface::setCmdPrompt(const string prompt)
     this->cmdPrompt = prompt;
 }
 
-// Hien thi dau nhac lenh
+
 void CmdLineInterface::showCmdPrompt()
 {
     cout << this->cmdPrompt ;
@@ -61,12 +61,9 @@ void CmdLineInterface::readCmd(char * sCmdBuf, int buflen)
 
 uint8_t CmdLineInterface::parseCmd(char *sCmdBuf, char * cmd_argv[], int& cmd_argc)
 {
-    // phan tich xau ki tu nguoi dung nhap vao de xac dinh lenh va tham so
-
-    // Cu phap:  <ten lenh>space<tham so 1>space<tham so 2>
-    //           Moi thanh phan cua lenh cach nhau 1 hoac nhieu dau space
+    
     char * arg;
-    cmd_argc = 0; // so tham so = 0
+    cmd_argc = 0; 
     arg = strtok (sCmdBuf,SPACE); // phan tich xau ki tu trong sCmdBuf
     while (arg != NULL)
     {
@@ -132,15 +129,15 @@ void CmdLineInterface::run()
     uint8_t cid;
     bRunning = true;
 
-    while (bRunning) // chu trinh chinh - MAIN LOOP
+    while (bRunning) 
     {
-        // hien thi dau nhac lenh
+        
         showCmdPrompt();
-        // nhap lenh
+        
         readCmd(cmdBuf, CMD_BUF_LEN);
-        // phan tich lenh
+        
         cid = parseCmd(cmdBuf, cmd_ArgArray, cmd_ArgCount);
-        // thuc hien lenh va hien thi ket qua
+        
         doCmd(cid, cmd_ArgArray, cmd_ArgCount);
     }
 }

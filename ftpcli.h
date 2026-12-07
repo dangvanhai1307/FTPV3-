@@ -4,17 +4,7 @@
 #include "cli.h"
 #include "ftpclient.h"
 
-/*
-    FtpClientCLI: giao dien dong lenh. Moi lenh CLI ung voi mot Use Case:
-      login <host> [port] <user> <pass>    C1
-      pwd                                  C2
-      cd <thu muc>                         C3
-      put <tep> <thu muc tren Server>      C4
-      get <duong dan tren Server> [noi luu] C5
-      rename <ten cu> <ten moi>            C6
-      close                                C7 (gui QUIT, dong ket noi)
-      quit                                 co san trong CmdLineInterface: thoat chuong trinh
-*/
+
 class FtpClientCLI : public CmdLineInterface
 {
 private:
@@ -25,6 +15,7 @@ public:
     virtual void initCmd();
 
 private:
+    void doOpen(char* cmd_argv[], int cmd_argc);
     void doLogin(char* cmd_argv[], int cmd_argc);
     void doPwd(char* cmd_argv[], int cmd_argc);
     void doCd(char* cmd_argv[], int cmd_argc);
@@ -36,4 +27,4 @@ private:
     bool checkLoggedIn();
 };
 
-#endif // FTPCLI_H_INCLUDED
+#endif

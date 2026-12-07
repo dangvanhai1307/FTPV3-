@@ -5,18 +5,13 @@
 #include <string>
 using namespace std;
 
-/*
-    FtpClient: xu ly giao thuc FTP phia Client.
-    - Ke thua TcpClient: kenh dieu khien la localsocket (thanh vien cua TcpClient)
-    - dataClient: kenh du lieu (Passive Mode), mo moi lan upload/download
-    Ten lop, ten ham khop voi class_client.mmd va cac seq_*.mmd
-*/
+
 class FtpClient : public TcpClient
 {
 private:
-    TcpClient dataClient;   // kenh du lieu
-    string serverHost;      // dia chi Server dang ket noi
-    bool loggedIn;          // da dang nhap chua
+    TcpClient dataClient; 
+    string serverHost;      
+    bool loggedIn;          
 
 public:
     FtpClient();
@@ -24,6 +19,8 @@ public:
     // C1 login = open + login
     bool open(const string& serverHost, unsigned short port);
     bool login(const string& user, const string& pass);
+    int  sendUser(const string& user);
+    bool sendPass(const string& pass);     
 
     // C2 pwd, C3 cd
     bool pwd(string& path);
@@ -42,9 +39,14 @@ public:
     bool isLoggedIn() { return loggedIn; }
 
 private:
-    int  readReply(string& text);                         // doc phan hoi (ke ca nhieu dong), tra ma 3 chu so
-    int  sendCommand(const string& cmd, string& reply);   // gui 1 lenh + doc phan hoi
-    bool openPassiveChannel();                            // PASV, tinh cong, mo dataClient
+    int  readReply(string& text);
+    void closeAll();                      
+    bool requireLogin();                   
+    bool prepareTransfer();                
+    int  readReplyRaw(string& text);       
+    void printReply(const string& text);   
+    int  sendCommand(const string& cmd, string& reply);   
+    bool openPassiveChannel();                            
 };
 
-#endif // FTPCLIENT_H_INCLUDED
+#endif 
