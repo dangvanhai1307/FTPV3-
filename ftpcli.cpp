@@ -9,6 +9,7 @@ FtpClientCLI::FtpClientCLI() : CmdLineInterface("ftp>")
 
 void FtpClientCLI::initCmd()
 {
+    addCmd("open", CLI_CAST(&FtpClientCLI::doOpen));
     addCmd("login",  CLI_CAST(&FtpClientCLI::doLogin));
     addCmd("pwd",    CLI_CAST(&FtpClientCLI::doPwd));
     addCmd("cd",     CLI_CAST(&FtpClientCLI::doCd));
@@ -29,52 +30,97 @@ bool FtpClientCLI::checkLoggedIn()
     return true;
 }
 
-/*
-    login <host> [port] <user> <pass>
-    cmd_argv[0] la ten lenh, nen:  argc == 4 -> host user pass (cong 21)
-                                   argc == 5 -> host port user pass
-*/
-void FtpClientCLI::doLogin(char* cmd_argv[], int cmd_argc)
+
+static bool readInput(const char* prompt, string& out)
 {
-    if (cmd_argc != 4 && cmd_argc != 5)
+    char buf[256];
+    cout << prompt << flush;
+    if (fgets(buf, sizeof(buf), stdin) == NULL)
+        return false;
+    size_t n = strlen(buf);
+    while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r'))
+        buf[--n] = '\0';
+    out = buf;
+    return true;
+}
+
+
+static bool parsePort(const char* s, unsigned short& port)
+{
+    char* end;
+    long v = strtol(s, &end, 10);
+    if (*s == '\0' || *end != '\0' || v < 1 || v > 65535)
+        return false;
+    port = (unsigned short)v;
+    return true;
+}
+
+
+void FtpClientCLI::doOpen(char* cmd_argv[], int cmd_argc)
+{
+    if (cmd_argc != 2 && cmd_argc != 3)
     {
-        cout << "Cu phap: login <host> [port] <user> <pass>" << endl;
+        cout << "Cu phap: open <host> [port]" << endl;
         return;
     }
     if (client.isConnected())
     {
-        cout << "Da ket noi. Dung lenh close truoc khi login lai." << endl;
+        cout << "Da ket noi. Dung lenh close truoc khi open lai." << endl;
         return;
     }
-    const char* host = cmd_argv[1];
     unsigned short port = 21;
-    const char* user;
-    const char* pass;
-    if (cmd_argc == 5)
+    if (cmd_argc == 3 && !parsePort(cmd_argv[2], port))
     {
-        port = (unsigned short)atoi(cmd_argv[2]);
-        user = cmd_argv[3];
-        pass = cmd_argv[4];
-    }
-    else
-    {
-        user = cmd_argv[2];
-        pass = cmd_argv[3];
-    }
-
-    if (!client.open(host, port))
-    {
-        cout << "Khong ket noi duoc toi Server." << endl;
+        cout << "Cong khong hop le (1 den 65535)." << endl;
         return;
     }
-    if (client.login(user, pass))
+    if (!client.open(cmd_argv[1], port))
+        cout << "Khong ket noi duoc toi Server." << endl;
+}
+
+void FtpClientCLI::doLogin(char* cmd_argv[], int cmd_argc)
+{
+    if (cmd_argc != 1)
+    {
+        cout << "Cu phap: login" << endl;
+        return;
+    }
+    if (!client.isConnected())
+    {
+        cout << "Chua ket noi. Dung lenh open truoc." << endl;
+        return;
+    }
+    if (client.isLoggedIn())
+    {
+        cout << "Da dang nhap." << endl;
+        return;
+    }
+    string user, pass;
+    if (!readInput("User: ", user) || user.empty())
+    {
+        cout << "Huy dang nhap." << endl;
+        return;
+    }
+    int code = client.sendUser(user);
+    if (code == 230)
+    {
         cout << "Dang nhap thanh cong." << endl;
-    else
+        return;
+    }
+    if (code != 331)
     {
         cout << "Dang nhap that bai." << endl;
-        if (client.isConnected())
-            client.quit();
+        return;
     }
+    if (!readInput("Password: ", pass))
+    {
+        cout << "Huy dang nhap." << endl;
+        return;
+    }
+    if (client.sendPass(pass))
+        cout << "Dang nhap thanh cong." << endl;
+    else
+        cout << "Dang nhap that bai. Co the dung lenh login de thu lai." << endl;
 }
 
 void FtpClientCLI::doPwd(char* cmd_argv[], int cmd_argc)
@@ -121,7 +167,7 @@ void FtpClientCLI::doGet(char* cmd_argv[], int cmd_argc)
     string localPath;
     if (cmd_argc == 3)
         localPath = cmd_argv[2];
-    else                                   // mac dinh: cung ten, thu muc hien tai
+    else                                   
     {
         size_t pos = remotePath.find_last_of('/');
         localPath = (pos == string::npos) ? remotePath : remotePath.substr(pos + 1);
@@ -156,12 +202,14 @@ void FtpClientCLI::doClose(char* cmd_argv[], int cmd_argc)
 
 void FtpClientCLI::doHelp(char* cmd_argv[], int cmd_argc)
 {
-    cout << "login <host> [port] <user> <pass>   Dang nhap" << endl;
-    cout << "pwd                                 Xem thu muc hien tai tren Server" << endl;
-    cout << "cd <thu muc>                        Chuyen thu muc" << endl;
-    cout << "put <tep> <thu muc tren Server>     Upload mot tep" << endl;
-    cout << "get <duong dan Server> [noi luu]    Download mot tep" << endl;
-    cout << "rename <ten cu> <ten moi>           Doi ten mot tep" << endl;
-    cout << "close                               Dong ket noi (gui QUIT)" << endl;
-    cout << "quit                                Thoat chuong trinh" << endl;
+    cout << "open <host> [port]" << endl;
+    cout << "login" << endl;
+    cout << "pwd" << endl;
+    cout << "cd <thu muc>" << endl;
+    cout << "put <tep> <thu muc tren Server>" << endl;
+    cout << "get <duong dan Server> [noi luu]" << endl;
+    cout << "rename <ten cu> <ten moi>" << endl;
+    cout << "close" << endl;
+    cout << "help" << endl;
+    cout << "quit" << endl;
 }
