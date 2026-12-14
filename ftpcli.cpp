@@ -215,13 +215,12 @@ void FtpClientCLI::doHelp(char* cmd_argv[], int cmd_argc)
     cout << "quit  (gui QUIT neu dang ket noi, roi thoat)" << endl;
 }
 
-// C7: neu con ket noi thi gui QUIT (cho 221) truoc khi thoat chuong trinh
-void FtpClientCLI::doQuit()
+// C7: khi thoat chuong trinh (lenh quit), neu con ket noi thi gui QUIT (cho 221)
+FtpClientCLI::~FtpClientCLI()
 {
     if (client.isConnected())
     {
         client.quit();
         cout << "Da dong ket noi." << endl;
     }
-    CmdLineInterface::doQuit();
 }

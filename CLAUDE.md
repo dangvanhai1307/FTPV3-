@@ -5,6 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Yêu cầu đồ án LTHTM
 - Đề tài: FTP Client v3 + FTP Server v3.
 - C++, giao diện dòng lệnh, dùng thư viện của giảng viên, không được thay.
+  - Thư viện của thầy (không sửa, phải giống hệt main): `socket.*`, `tcpsocket.*`, `tcpclient.*`, `cli.*`. Chỉ sửa tệp của mình (`ftpclient.*`, `ftpcli.*`, `main.cpp`); cần thêm hành vi thì kế thừa lớp của thư viện.
 - Client: đăng nhập, xem đường dẫn hiện tại, chuyển thư mục, upload và download 1 file (Passive Mode), đổi tên 1 file.
 - Server: USER, PASS, CWD, PASV, RETR, STOR, RNFR, RNTO, QUIT; start/stop/restart, đọc file cấu hình, nhiều client đồng thời.
 
@@ -42,11 +43,11 @@ Layered, each layer inheriting from or wrapping the one below:
 
 - `socket.*` / `tcpsocket.*`: thin cross-platform BSD/WinSock wrapper (based on Donahoo's "C++ sockets", updated by Phong Bui). Errors are thrown as `SocketException`. `TcpSocket::recvLine` reads byte by byte until `\r\n`. `close()` sets the descriptor to -1 and `connect()` recreates the socket, so a closed socket can be reopened.
 - `tcpclient.*`: `TcpClient` wraps a `TcpSocket` and converts exceptions into return values/`cerr` output plus a `connected` flag. Code above this layer does not use exceptions.
-- `ftpclient.*`: `FtpClient` **is a** `TcpClient` (the control connection) and **has a** `TcpClient dataClient` for the data connection. Key internals:
+- `ftpclient.*`: `FtpClient` **is a** `TcpClient` (the control connection) and **has a** `FtpDataClient dataClient` (a `TcpClient` subclass defined in `ftpclient.h` that adds `sendChecked()`, returning false on send errors, so `put` stops when the data channel drops) for the data connection. Key internals:
   - `readReplyRaw` parses the 3-digit reply code and handles multi-line `NNN-` replies; `readReply` also prints the server text.
   - `sendCommand` sends a command + `\r\n` and reads the reply; on a negative code (lost connection) it calls `closeAll()`, which resets `loggedIn`.
   - Transfers use passive mode only: `openPassiveChannel` sends `PASV`, parses `(h1,h2,h3,h4,p1,p2)` but connects to the original `serverHost` (the IP in the reply is ignored), then `TYPE I`, then `STOR`/`RETR` expecting 150/125, streams data, closes the data channel, and reads the final 226/250.
-- `cli.*`: generic `CmdLineInterface` REPL. Commands are registered with `addCmd(name, CLI_CAST(&Derived::method))` as member-function pointers taking `(char* argv[], int argc)`; `argv[0]` is the command name. Tokenizing is `strtok` on spaces (no quoting, so paths with spaces are unsupported). `quit` is built in; `doQuit()` is a protected virtual that `FtpClientCLI` overrides to send QUIT first. Limits: 64 commands, 16 args, 256-char line.
+- `cli.*`: generic `CmdLineInterface` REPL. Commands are registered with `addCmd(name, CLI_CAST(&Derived::method))` as member-function pointers taking `(char* argv[], int argc)`; `argv[0]` is the command name. Tokenizing is `strtok` on spaces (no quoting, so paths with spaces are unsupported). `quit` is built in and only stops the loop; `~FtpClientCLI()` sends QUIT if still connected. Limits: 64 commands, 16 args, 256-char line.
 - `ftpcli.*`: `FtpClientCLI` subclasses `CmdLineInterface`, owns an `FtpClient`, registers commands in `initCmd()`, and does argument validation and the connected/logged-in checks before calling into `FtpClient`.
 - `main.cpp`: constructs `FtpClientCLI` and calls `run()`.
 

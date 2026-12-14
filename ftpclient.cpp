@@ -7,6 +7,20 @@
 #include <cstring>
 #include <cctype>
 
+bool FtpDataClient::sendChecked(const char* buffer, unsigned int bufLen)
+{
+    try
+    {
+        localsocket.send(buffer, bufLen);
+        return true;
+    }
+    catch (SocketException& e)
+    {
+        cerr << e.what() << endl;
+        return false;
+    }
+}
+
 FtpClient::FtpClient()
 {
     loggedIn = false;
@@ -319,7 +333,7 @@ bool FtpClient::put(const string& localFile, const string& remoteDir)
         if (n > 0)
         {
             // Kenh du lieu bi ngat giua chung: dung gui ngay, doc phan hoi (426) ben duoi
-            if (!dataClient.sendDataBuffer(buf, (unsigned int)n))
+            if (!dataClient.sendChecked(buf, (unsigned int)n))
             {
                 cout << "Kenh du lieu bi ngat sau " << total << " byte." << endl;
                 break;

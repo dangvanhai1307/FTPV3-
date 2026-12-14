@@ -53,17 +53,15 @@ void TcpClient::sendStringRequest(const string& request)
     }
 
 }
-bool TcpClient::sendDataBuffer(const char* buffer, unsigned int bufLen)
+void TcpClient::sendDataBuffer(const char* buffer, unsigned int bufLen)
 {
     try
     {
         this->localsocket.send(buffer, bufLen);
-        return true;
     }
     catch(SocketException& e)
     {
-        cerr << e.what() << endl;
-        return false;
+        cerr << e.what();
     }
 }
 int TcpClient::recvGetLine(char* buffer, unsigned int maxLen)

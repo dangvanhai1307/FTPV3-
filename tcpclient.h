@@ -14,7 +14,7 @@ public:
     bool open(const string& serverHost, unsigned short port);
     bool open(const string& serverHost, const string& port);
     void sendStringRequest(const string& request);
-    bool sendDataBuffer(const char* buffer, unsigned int bufLen);
+    void sendDataBuffer(const char* buffer, unsigned int bufLen);
     int recvGetLine(char* buf,unsigned int maxLen);
     int recvDataBuffer(char* buffer, unsigned int bufLen);
     void close();
