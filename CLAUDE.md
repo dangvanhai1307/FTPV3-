@@ -6,6 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A console FTP client in C++ (university network-programming coursework, "LTHTM"). Features are tracked by course requirement IDs that appear in code comments: C1 open/login, C2 `pwd`, C3 `cd`, C4 `put`, C5 `get`, C6 `rename`, C7 `close`. User-facing messages and comments are in Vietnamese without diacritics (e.g. "Chua dang nhap."); keep that style when adding output.
 
+**Scope: FTP Client only.** The owner of this repo works only on the FTP Client. Never write or modify FTP Server code. Any Server-side material in the course docs/spec is protocol reference only (expected commands, reply codes, behavior); use it to make the Client correct, not as something to implement.
+
 ## Build and run
 
 The primary target is Windows via Visual Studio (`FtpClient.sln` / `FtpClient.vcxproj`, toolset v143, links `ws2_32.lib`, output in `bin\<Platform>\<Config>\`). From a Developer prompt:
