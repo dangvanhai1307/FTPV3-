@@ -318,7 +318,12 @@ bool FtpClient::put(const string& localFile, const string& remoteDir)
         streamsize n = in.gcount();
         if (n > 0)
         {
-            dataClient.sendDataBuffer(buf, (unsigned int)n);
+            // Kenh du lieu bi ngat giua chung: dung gui ngay, doc phan hoi (426) ben duoi
+            if (!dataClient.sendDataBuffer(buf, (unsigned int)n))
+            {
+                cout << "Kenh du lieu bi ngat sau " << total << " byte." << endl;
+                break;
+            }
             total += (unsigned long)n;
         }
     }
