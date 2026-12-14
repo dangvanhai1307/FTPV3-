@@ -6,6 +6,49 @@
 #include <cstdlib>
 #include <cstring>
 #include <cctype>
+#include <chrono>
+#include <iomanip>
+
+typedef std::chrono::steady_clock Clock;
+static const double PROGRESS_INTERVAL = 0.5;   // giay giua 2 lan cap nhat dong tien do
+
+static double secondsSince(Clock::time_point t0)
+{
+    return std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - t0).count() / 1e6;
+}
+
+// "12.50 MB" hoac "820.00 KB" (1 KB = 1024 byte, 1 MB = 1024 KB)
+static string formatSize(double bytes)
+{
+    ostringstream os;
+    os << fixed << setprecision(2);
+    if (bytes >= 1024.0 * 1024.0) os << bytes / (1024.0 * 1024.0) << " MB";
+    else                          os << bytes / 1024.0 << " KB";
+    return os.str();
+}
+
+static string formatSpeed(double bytes, double seconds)
+{
+    if (seconds <= 0) seconds = 1e-6;                // tranh chia cho 0
+    return formatSize(bytes / seconds) + "/s";
+}
+
+// Dong tien do ghi de len chinh no bang '\r'; fileSize < 0 nghia la khong biet kich thuoc
+static void printProgress(const char* action, unsigned long done, long long fileSize, const string& speed)
+{
+    cout << '\r' << action << ": " << formatSize((double)done);
+    if (fileSize > 0)
+        cout << " / " << formatSize((double)fileSize) << " (" << (int)(done * 100.0 / fileSize) << "%)";
+    cout << ", toc do " << speed << "        " << flush;
+}
+
+static void printSummary(const char* action, unsigned long total, double seconds)
+{
+    cout << action << " " << total << " byte trong " << fixed << setprecision(3) << seconds
+         << " giay, toc do trung binh " << formatSpeed((double)total, seconds) << "." << endl;
+    cout.unsetf(ios::fixed);
+    cout << setprecision(6);
+}
 
 bool FtpDataClient::sendChecked(const char* buffer, unsigned int bufLen)
 {
@@ -289,6 +332,10 @@ bool FtpClient::put(const string& localFile, const string& remoteDir)
         return false;
     }
 
+    in.seekg(0, ios::end);
+    long long fileSize = (long long)in.tellg();
+    in.seekg(0, ios::beg);
+
     size_t pos = localFile.find_last_of("/\\");
     string fileName = (pos == string::npos) ? localFile : localFile.substr(pos + 1);
 
@@ -327,6 +374,10 @@ bool FtpClient::put(const string& localFile, const string& remoteDir)
 
     char buf[4096];
     unsigned long total = 0;
+    Clock::time_point tStart = Clock::now();         // bat dau do tu khi nhan 150
+    Clock::time_point tLast = tStart;
+    unsigned long lastBytes = 0;
+    bool shown = false;
     while (in.read(buf, sizeof(buf)) || in.gcount() > 0)
     {
         streamsize n = in.gcount();
@@ -335,12 +386,24 @@ bool FtpClient::put(const string& localFile, const string& remoteDir)
             // Kenh du lieu bi ngat giua chung: dung gui ngay, doc phan hoi (426) ben duoi
             if (!dataClient.sendChecked(buf, (unsigned int)n))
             {
+                if (shown) cout << endl;
+                shown = false;
                 cout << "Kenh du lieu bi ngat sau " << total << " byte." << endl;
                 break;
             }
             total += (unsigned long)n;
+
+            double dt = secondsSince(tLast);
+            if (dt >= PROGRESS_INTERVAL)             // toc do hien tai = byte trong 0.5 giay vua qua
+            {
+                printProgress("Dang gui", total, fileSize, formatSpeed((double)(total - lastBytes), dt));
+                tLast = Clock::now();
+                lastBytes = total;
+                shown = true;
+            }
         }
     }
+    if (shown) cout << endl;
 
     in.close();
     dataClient.close();
@@ -360,7 +423,7 @@ bool FtpClient::put(const string& localFile, const string& remoteDir)
         return false;
     }
 
-    cout << "Da gui " << total << " byte." << endl;
+    printSummary("Da gui", total, secondsSince(tStart));   // ket thuc do khi nhan 226
     return true;
 }
 
@@ -395,6 +458,10 @@ bool FtpClient::get(const string& remotePath, const string& localPath)
     int n;
     unsigned long total = 0;
     bool ok = true;
+    Clock::time_point tStart = Clock::now();         // bat dau do tu khi nhan 150
+    Clock::time_point tLast = tStart;
+    unsigned long lastBytes = 0;
+    bool shown = false;
     while ((n = dataClient.recvDataBuffer(buf, sizeof(buf))) > 0)
     {
         out.write(buf, n);
@@ -404,7 +471,17 @@ bool FtpClient::get(const string& remotePath, const string& localPath)
             break;
         }
         total += (unsigned long)n;
+
+        double dt = secondsSince(tLast);
+        if (dt >= PROGRESS_INTERVAL)                 // khong biet kich thuoc tep (khong dung SIZE): chi hien so byte
+        {
+            printProgress("Dang nhan", total, -1, formatSpeed((double)(total - lastBytes), dt));
+            tLast = Clock::now();
+            lastBytes = total;
+            shown = true;
+        }
     }
+    if (shown) cout << endl;
     if (n < 0)
         ok = false;
     out.close();
@@ -422,7 +499,7 @@ bool FtpClient::get(const string& remotePath, const string& localPath)
         return false;
     }
 
-    cout << "Da nhan " << total << " byte." << endl;
+    printSummary("Da nhan", total, secondsSince(tStart));  // ket thuc do khi nhan 226
     return true;
 }
 
