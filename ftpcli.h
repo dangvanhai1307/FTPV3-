@@ -14,6 +14,9 @@ public:
     FtpClientCLI();
     virtual void initCmd();
 
+protected:
+    virtual void doQuit();
+
 private:
     void doOpen(char* cmd_argv[], int cmd_argc);
     void doLogin(char* cmd_argv[], int cmd_argc);

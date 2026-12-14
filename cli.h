@@ -44,11 +44,12 @@ public:
     void addCmd(const string name, CLI_CMD_FUNC f);
     void run();
     virtual void initCmd();
+protected:
+    virtual void doQuit();
 private:
     void readCmd(char* cmd_buf, int buflen);
     uint8_t parseCmd(char *cmd_buf, char * cmd_argv[], int& cmd_argc);
     void doUnknown();
-    void doQuit();
     void doCmd(uint8_t id, char * cmd_argv[], int cmd_argc);
 };
 

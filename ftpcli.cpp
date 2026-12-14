@@ -13,6 +13,7 @@ void FtpClientCLI::initCmd()
     addCmd("login",  CLI_CAST(&FtpClientCLI::doLogin));
     addCmd("pwd",    CLI_CAST(&FtpClientCLI::doPwd));
     addCmd("cd",     CLI_CAST(&FtpClientCLI::doCd));
+    addCmd("cwd",    CLI_CAST(&FtpClientCLI::doCd));   // C3: cwd la ten khac cua cd
     addCmd("put",    CLI_CAST(&FtpClientCLI::doPut));
     addCmd("get",    CLI_CAST(&FtpClientCLI::doGet));
     addCmd("rename", CLI_CAST(&FtpClientCLI::doRename));
@@ -136,7 +137,7 @@ void FtpClientCLI::doPwd(char* cmd_argv[], int cmd_argc)
 
 void FtpClientCLI::doCd(char* cmd_argv[], int cmd_argc)
 {
-    if (cmd_argc != 2) { cout << "Cu phap: cd <thu muc>" << endl; return; }
+    if (cmd_argc != 2) { cout << "Cu phap: cd <thu muc> (hoac cwd <thu muc>)" << endl; return; }
     if (!checkLoggedIn()) return;
     if (client.cd(cmd_argv[1]))
         cout << "Da chuyen thu muc." << endl;
@@ -205,11 +206,22 @@ void FtpClientCLI::doHelp(char* cmd_argv[], int cmd_argc)
     cout << "open <host> [port]" << endl;
     cout << "login" << endl;
     cout << "pwd" << endl;
-    cout << "cd <thu muc>" << endl;
+    cout << "cd <thu muc>  (hoac cwd <thu muc>)" << endl;
     cout << "put <tep> <thu muc tren Server>" << endl;
     cout << "get <duong dan Server> [noi luu]" << endl;
     cout << "rename <ten cu> <ten moi>" << endl;
     cout << "close" << endl;
     cout << "help" << endl;
-    cout << "quit" << endl;
+    cout << "quit  (gui QUIT neu dang ket noi, roi thoat)" << endl;
+}
+
+// C7: neu con ket noi thi gui QUIT (cho 221) truoc khi thoat chuong trinh
+void FtpClientCLI::doQuit()
+{
+    if (client.isConnected())
+    {
+        client.quit();
+        cout << "Da dong ket noi." << endl;
+    }
+    CmdLineInterface::doQuit();
 }

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-A console FTP client in C++ (university network-programming coursework, "LTHTM"). Features are tracked by course requirement IDs that appear in code comments: C1 open/login, C2 `pwd`, C3 `cd`, C4 `put`, C5 `get`, C6 `rename`, C7 `close`. User-facing messages and comments are in Vietnamese without diacritics (e.g. "Chua dang nhap."); keep that style when adding output.
+A console FTP client in C++ (university network-programming coursework, "LTHTM"). Features are tracked by course requirement IDs that appear in code comments: C1 open/login, C2 `pwd`, C3 `cd` (alias `cwd`), C4 `put`, C5 `get`, C6 `rename`, C7 `close`/`quit` (both send QUIT and expect 221; `quit` also exits). CLI command names were decided by the owner: keep `open` and `login` as separate commands, use `put` (not `upload`). User-facing messages and comments are in Vietnamese without diacritics (e.g. "Chua dang nhap."); keep that style when adding output.
 
 **Scope: FTP Client only.** The owner of this repo works only on the FTP Client. Never write or modify FTP Server code. Any Server-side material in the course docs/spec is protocol reference only (expected commands, reply codes, behavior); use it to make the Client correct, not as something to implement.
 
@@ -36,7 +36,7 @@ Layered, each layer inheriting from or wrapping the one below:
   - `readReplyRaw` parses the 3-digit reply code and handles multi-line `NNN-` replies; `readReply` also prints the server text.
   - `sendCommand` sends a command + `\r\n` and reads the reply; on a negative code (lost connection) it calls `closeAll()`, which resets `loggedIn`.
   - Transfers use passive mode only: `openPassiveChannel` sends `PASV`, parses `(h1,h2,h3,h4,p1,p2)` but connects to the original `serverHost` (the IP in the reply is ignored), then `TYPE I`, then `STOR`/`RETR` expecting 150/125, streams data, closes the data channel, and reads the final 226/250.
-- `cli.*`: generic `CmdLineInterface` REPL. Commands are registered with `addCmd(name, CLI_CAST(&Derived::method))` as member-function pointers taking `(char* argv[], int argc)`; `argv[0]` is the command name. Tokenizing is `strtok` on spaces (no quoting, so paths with spaces are unsupported). `quit` is built in. Limits: 64 commands, 16 args, 256-char line.
+- `cli.*`: generic `CmdLineInterface` REPL. Commands are registered with `addCmd(name, CLI_CAST(&Derived::method))` as member-function pointers taking `(char* argv[], int argc)`; `argv[0]` is the command name. Tokenizing is `strtok` on spaces (no quoting, so paths with spaces are unsupported). `quit` is built in; `doQuit()` is a protected virtual that `FtpClientCLI` overrides to send QUIT first. Limits: 64 commands, 16 args, 256-char line.
 - `ftpcli.*`: `FtpClientCLI` subclasses `CmdLineInterface`, owns an `FtpClient`, registers commands in `initCmd()`, and does argument validation and the connected/logged-in checks before calling into `FtpClient`.
 - `main.cpp`: constructs `FtpClientCLI` and calls `run()`.
 
