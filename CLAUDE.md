@@ -2,6 +2,16 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+## Yêu cầu đồ án LTHTM
+- Đề tài: FTP Client v3 + FTP Server v3.
+- C++, giao diện dòng lệnh, dùng thư viện của giảng viên, không được thay.
+- Client: đăng nhập, xem đường dẫn hiện tại, chuyển thư mục, upload và download 1 file (Passive Mode), đổi tên 1 file.
+- Server: USER, PASS, CWD, PASV, RETR, STOR, RNFR, RNTO, QUIT; start/stop/restart, đọc file cấu hình, nhiều client đồng thời.
+
+## Quy tắc làm việc
+- Giải thích kế hoạch trước, được đồng ý mới sửa code.
+- Trả lời bằng tiếng Việt.
+
 ## Project
 
 A console FTP client in C++ (university network-programming coursework, "LTHTM"). Features are tracked by course requirement IDs that appear in code comments: C1 open/login, C2 `pwd`, C3 `cd` (alias `cwd`), C4 `put`, C5 `get`, C6 `rename`, C7 `close`/`quit` (both send QUIT and expect 221; `quit` also exits). CLI command names were decided by the owner: keep `open` and `login` as separate commands, use `put` (not `upload`). User-facing messages and comments are in Vietnamese without diacritics (e.g. "Chua dang nhap."); keep that style when adding output.
