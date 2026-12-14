@@ -1,0 +1,41 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project
+
+A console FTP client in C++ (university network-programming coursework, "LTHTM"). Features are tracked by course requirement IDs that appear in code comments: C1 open/login, C2 `pwd`, C3 `cd`, C4 `put`, C5 `get`, C6 `rename`, C7 `close`. User-facing messages and comments are in Vietnamese without diacritics (e.g. "Chua dang nhap."); keep that style when adding output.
+
+## Build and run
+
+The primary target is Windows via Visual Studio (`FtpClient.sln` / `FtpClient.vcxproj`, toolset v143, links `ws2_32.lib`, output in `bin\<Platform>\<Config>\`). From a Developer prompt:
+
+```
+msbuild FtpClient.sln /p:Configuration=Debug /p:Platform=x64
+```
+
+The sources are also portable (`#ifdef _WIN32` in the socket layer) and build on Linux with g++, which is the quickest way to compile-check in this environment:
+
+```
+g++ -std=c++11 -Wall -include cstring *.cpp -o /tmp/ftpclient
+```
+
+`-include cstring` mirrors the project's `ForcedIncludeFiles` setting; some files rely on it instead of including `<cstring>` themselves. When adding a `.cpp`/`.h`, also add it to the `ClCompile`/`ClInclude` lists in `FtpClient.vcxproj`.
+
+There is no test suite or linter. Testing is manual against a real FTP server: run the binary, then e.g. `open <host> [port]`, `login` (prompts for user/password), `pwd`, `cd`, `put a.txt /`, `get /a.txt`, `rename`, `close`, `quit`. `a.txt`, `b.txt`, `c.txt` are sample files for upload tests.
+
+## Architecture
+
+Layered, each layer inheriting from or wrapping the one below:
+
+- `socket.*` / `tcpsocket.*`: thin cross-platform BSD/WinSock wrapper (based on Donahoo's "C++ sockets", updated by Phong Bui). Errors are thrown as `SocketException`. `TcpSocket::recvLine` reads byte by byte until `\r\n`. `close()` sets the descriptor to -1 and `connect()` recreates the socket, so a closed socket can be reopened.
+- `tcpclient.*`: `TcpClient` wraps a `TcpSocket` and converts exceptions into return values/`cerr` output plus a `connected` flag. Code above this layer does not use exceptions.
+- `ftpclient.*`: `FtpClient` **is a** `TcpClient` (the control connection) and **has a** `TcpClient dataClient` for the data connection. Key internals:
+  - `readReplyRaw` parses the 3-digit reply code and handles multi-line `NNN-` replies; `readReply` also prints the server text.
+  - `sendCommand` sends a command + `\r\n` and reads the reply; on a negative code (lost connection) it calls `closeAll()`, which resets `loggedIn`.
+  - Transfers use passive mode only: `openPassiveChannel` sends `PASV`, parses `(h1,h2,h3,h4,p1,p2)` but connects to the original `serverHost` (the IP in the reply is ignored), then `TYPE I`, then `STOR`/`RETR` expecting 150/125, streams data, closes the data channel, and reads the final 226/250.
+- `cli.*`: generic `CmdLineInterface` REPL. Commands are registered with `addCmd(name, CLI_CAST(&Derived::method))` as member-function pointers taking `(char* argv[], int argc)`; `argv[0]` is the command name. Tokenizing is `strtok` on spaces (no quoting, so paths with spaces are unsupported). `quit` is built in. Limits: 64 commands, 16 args, 256-char line.
+- `ftpcli.*`: `FtpClientCLI` subclasses `CmdLineInterface`, owns an `FtpClient`, registers commands in `initCmd()`, and does argument validation and the connected/logged-in checks before calling into `FtpClient`.
+- `main.cpp`: constructs `FtpClientCLI` and calls `run()`.
+
+To add a command: add the protocol method on `FtpClient` (using `sendCommand` and checking the expected reply code), add a `doX` handler in `FtpClientCLI`, register it in `initCmd()`, and list it in `doHelp()`.
