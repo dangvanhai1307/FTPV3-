@@ -31,66 +31,33 @@ static string formatSize(double bytes)
     return os.str();
 }
 
-// Do thoi gian va toc do truyen tep (C4, C5).
-//   start()  : goi ngay sau khi nhan 150 (bat dau truyen du lieu)
-//   update() : goi sau moi khoi du lieu; cu 0.5 giay in 1 dong tien do ghi de bang '\r'
-//   finish() : goi sau khi nhan 226; in tong thoi gian va toc do trung binh
-struct TransferMeter
+// Thoi gian hien tai, don vi giay (chi ham nay dung thu vien chrono)
+static double nowSeconds()
 {
-    typedef std::chrono::steady_clock Clock;
+    return chrono::duration<double>(chrono::steady_clock::now().time_since_epoch()).count();
+}
 
-    const char* action;        // "Dang gui" / "Dang nhan"
-    long long   fileSize;      // < 0 neu khong biet kich thuoc (get)
-    Clock::time_point tStart, tLast;
-    unsigned long lastBytes;   // so byte tai lan in truoc
-    bool shown;                // da in dong tien do chua (de xuong dong khi xong)
+// Dong tien do, ghi de len chinh no bang '\r' (fileSize < 0: khong biet kich thuoc, khong in %)
+//   Dang gui: 3.66 MB / 5.00 MB (73%), toc do 3.42 MB/s
+static void printProgress(const char* action, unsigned long done, long long fileSize, double speed)
+{
+    cout << '\r' << action << ": " << formatSize(done);
+    if (fileSize > 0)
+        cout << " / " << formatSize(fileSize) << " (" << (int)(done * 100.0 / fileSize) << "%)";
+    cout << ", toc do " << formatSize(speed) << "/s        " << flush;
+}
 
-    TransferMeter(const char* act, long long size) : action(act), fileSize(size), lastBytes(0), shown(false) {}
-
-    static double secondsBetween(Clock::time_point a, Clock::time_point b)
-    {
-        double s = std::chrono::duration_cast<std::chrono::microseconds>(b - a).count() / 1e6;
-        return (s > 0) ? s : 1e-6;                       // tranh chia cho 0
-    }
-
-    void start()
-    {
-        tStart = tLast = Clock::now();
-    }
-
-    void update(unsigned long total)
-    {
-        Clock::time_point now = Clock::now();
-        double dt = secondsBetween(tLast, now);
-        if (dt < 0.5)
-            return;
-        // Toc do hien tai = so byte truyen trong 0.5 giay vua qua
-        cout << '\r' << action << ": " << formatSize((double)total);
-        if (fileSize > 0)
-            cout << " / " << formatSize((double)fileSize) << " (" << (int)(total * 100.0 / fileSize) << "%)";
-        cout << ", toc do " << formatSize((total - lastBytes) / dt) << "/s        " << flush;
-        tLast = now;
-        lastBytes = total;
-        shown = true;
-    }
-
-    // Ket thuc dong tien do (neu co) truoc khi in dong khac
-    void endLine()
-    {
-        if (shown)
-            cout << endl;
-        shown = false;
-    }
-
-    void finish(const char* doneText, unsigned long total)
-    {
-        double sec = secondsBetween(tStart, Clock::now());
-        ostringstream os;
-        os << fixed << setprecision(3) << sec;
-        cout << doneText << " " << total << " byte trong " << os.str()
-             << " giay, toc do trung binh " << formatSize(total / sec) << "/s." << endl;
-    }
-};
+// Dong ket qua cuoi
+//   Da gui 5242880 byte trong 3.250 giay, toc do trung binh 1.54 MB/s.
+static void printResult(const char* action, unsigned long total, double seconds)
+{
+    if (seconds <= 0)
+        seconds = 0.000001;                              // tranh chia cho 0
+    ostringstream secondsText;
+    secondsText << fixed << setprecision(3) << seconds;
+    cout << action << " " << total << " byte trong " << secondsText.str()
+         << " giay, toc do trung binh " << formatSize(total / seconds) << "/s." << endl;
+}
 
 // ============================================================
 // Phan 2: Kenh du lieu
@@ -329,23 +296,37 @@ bool FtpClient::put(const string& localFile, const string& remoteDir)
     }
 
     // Gui tep theo tung khoi 4 KB
-    TransferMeter meter("Dang gui", fileSize);
-    meter.start();
     char buf[4096];
     unsigned long total = 0;
+    double startTime = nowSeconds();                     // bat dau do khi nhan 150
+    double lastTime  = startTime;                        // lan in tien do gan nhat
+    unsigned long lastBytes = 0;                         // so byte tai lan in do
+    bool progressShown = false;
+
     while (in.read(buf, sizeof(buf)) || in.gcount() > 0)
     {
         unsigned int n = (unsigned int)in.gcount();
         if (!dataClient.sendChecked(buf, n))             // kenh bi ngat: dung gui, Server se tra 426
         {
-            meter.endLine();
+            if (progressShown) cout << endl;
+            progressShown = false;
             cout << "Kenh du lieu bi ngat sau " << total << " byte." << endl;
             break;
         }
         total += n;
-        meter.update(total);
+
+        // Cu 0.5 giay in 1 lan; toc do = so byte trong 0.5 giay vua qua / thoi gian do
+        double now = nowSeconds();
+        if (now - lastTime >= 0.5)
+        {
+            double speed = (total - lastBytes) / (now - lastTime);
+            printProgress("Dang gui", total, fileSize, speed);
+            lastTime = now;
+            lastBytes = total;
+            progressShown = true;
+        }
     }
-    meter.endLine();
+    if (progressShown) cout << endl;                     // xuong dong sau dong tien do
     in.close();
     dataClient.close();                                  // dong kenh du lieu = bao het tep
 
@@ -359,7 +340,7 @@ bool FtpClient::put(const string& localFile, const string& remoteDir)
     if (code != 226 && code != 250)
         return false;
 
-    meter.finish("Da gui", total);
+    printResult("Da gui", total, nowSeconds() - startTime);   // sau khi nhan 226
     return true;
 }
 
@@ -389,12 +370,15 @@ bool FtpClient::get(const string& remotePath, const string& localPath)
     }
 
     // Nhan tep theo tung khoi 4 KB (khong biet kich thuoc nen chi hien so byte)
-    TransferMeter meter("Dang nhan", -1);
-    meter.start();
     char buf[4096];
     unsigned long total = 0;
     bool ok = true;
     int n;
+    double startTime = nowSeconds();                     // bat dau do khi nhan 150
+    double lastTime  = startTime;                        // lan in tien do gan nhat
+    unsigned long lastBytes = 0;                         // so byte tai lan in do
+    bool progressShown = false;
+
     while ((n = dataClient.recvDataBuffer(buf, sizeof(buf))) > 0)
     {
         out.write(buf, n);
@@ -404,11 +388,21 @@ bool FtpClient::get(const string& remotePath, const string& localPath)
             break;
         }
         total += n;
-        meter.update(total);
+
+        // Cu 0.5 giay in 1 lan; toc do = so byte trong 0.5 giay vua qua / thoi gian do
+        double now = nowSeconds();
+        if (now - lastTime >= 0.5)
+        {
+            double speed = (total - lastBytes) / (now - lastTime);
+            printProgress("Dang nhan", total, -1, speed);
+            lastTime = now;
+            lastBytes = total;
+            progressShown = true;
+        }
     }
     if (n < 0)                                           // loi nhan du lieu
         ok = false;
-    meter.endLine();
+    if (progressShown) cout << endl;                     // xuong dong sau dong tien do
     out.close();
     dataClient.close();
 
@@ -424,7 +418,7 @@ bool FtpClient::get(const string& remotePath, const string& localPath)
         return false;
     }
 
-    meter.finish("Da nhan", total);
+    printResult("Da nhan", total, nowSeconds() - startTime);  // sau khi nhan 226
     return true;
 }
 
