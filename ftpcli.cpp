@@ -1,6 +1,14 @@
 #include "ftpcli.h"
 #include <iostream>
 #include <cstdlib>
+#include <cstdio>
+#ifdef _WIN32
+#include <conio.h>
+#include <io.h>
+#else
+#include <termios.h>
+#include <unistd.h>
+#endif
 
 FtpClientCLI::FtpClientCLI() : CmdLineInterface("ftp>")
 {
@@ -52,6 +60,76 @@ static bool readInput(const char* prompt, string& out)
     while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r'))
         buf[--n] = '\0';
     out = buf;
+    return true;
+}
+
+static bool isKeyboardInput()
+{
+#ifdef _WIN32
+    return _isatty(_fileno(stdin)) != 0;
+#else
+    return isatty(STDIN_FILENO) != 0;
+#endif
+}
+
+static int readKeyWithoutEcho()
+{
+#ifdef _WIN32
+    return _getch();
+#else
+    termios originalSettings, noEchoSettings;
+    tcgetattr(STDIN_FILENO, &originalSettings);
+    noEchoSettings = originalSettings;
+    noEchoSettings.c_lflag &= ~(ECHO | ICANON);
+    tcsetattr(STDIN_FILENO, TCSANOW, &noEchoSettings);
+    int key = getchar();
+    tcsetattr(STDIN_FILENO, TCSANOW, &originalSettings);
+    return key;
+#endif
+}
+
+static bool readPasswordMasked(const char* prompt, string& password)
+{
+    if (!isKeyboardInput())
+        return readInput(prompt, password);
+
+    const int KEY_ENTER = '\r';
+    const int KEY_NEWLINE = '\n';
+    const int KEY_BACKSPACE_WINDOWS = 8;
+    const int KEY_BACKSPACE_LINUX = 127;
+    const int KEY_EXTENDED_PREFIX_1 = 0;
+    const int KEY_EXTENDED_PREFIX_2 = 224;
+
+    password.clear();
+    cout << prompt << flush;
+    while (true)
+    {
+        int key = readKeyWithoutEcho();
+        if (key == EOF)
+            return false;
+        if (key == KEY_ENTER || key == KEY_NEWLINE)
+            break;
+        if (key == KEY_EXTENDED_PREFIX_1 || key == KEY_EXTENDED_PREFIX_2)
+        {
+            readKeyWithoutEcho();
+            continue;
+        }
+        if (key == KEY_BACKSPACE_WINDOWS || key == KEY_BACKSPACE_LINUX)
+        {
+            if (!password.empty())
+            {
+                password.erase(password.size() - 1);
+                cout << "\b \b" << flush;
+            }
+            continue;
+        }
+        if (key >= 32)
+        {
+            password += (char)key;
+            cout << '*' << flush;
+        }
+    }
+    cout << endl;
     return true;
 }
 
@@ -124,7 +202,7 @@ void FtpClientCLI::doLogin(char* cmd_argv[], int cmd_argc)
         cout << "Dang nhap that bai." << endl;
         return;
     }
-    if (!readInput("Password: ", pass))
+    if (!readPasswordMasked("Password: ", pass))
     {
         cout << "Huy dang nhap." << endl;
         return;
