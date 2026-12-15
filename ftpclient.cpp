@@ -422,6 +422,37 @@ bool FtpClient::get(const string& remotePath, const string& localPath)
     return true;
 }
 
+bool FtpClient::list(const string& remoteDir)
+{
+    if (!openDataChannel())
+        return false;
+
+    string listCommand = remoteDir.empty() ? "LIST" : "LIST " + remoteDir;
+    string reply;
+    int code = sendCommand(listCommand, reply);
+    if (code != 150 && code != 125)
+    {
+        dataClient.close();
+        return false;
+    }
+
+    char buf[4096];
+    int bytesReceived;
+    while ((bytesReceived = dataClient.recvDataBuffer(buf, sizeof(buf))) > 0)
+        cout.write(buf, bytesReceived);
+    cout << flush;
+    dataClient.close();
+
+    code = readReply(reply);
+    if (code < 0)
+    {
+        closeAll();
+        cout << "Mat ket noi toi Server." << endl;
+        return false;
+    }
+    return bytesReceived == 0 && (code == 226 || code == 250);
+}
+
 // C6: RNFR <ten cu> -> 350, roi RNTO <ten moi> -> 250
 bool FtpClient::rename(const string& oldName, const string& newName)
 {

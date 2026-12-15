@@ -37,6 +37,7 @@ public:
     bool put(const string& localFile, const string& remoteDir);   // C4 PASV, TYPE I, STOR
     bool get(const string& remotePath, const string& localPath);  // C5 PASV, TYPE I, RETR
     bool rename(const string& oldName, const string& newName);    // C6 RNFR 350, RNTO 250
+    bool list(const string& remoteDir);
     bool quit();                                // C7 QUIT -> 221, dong ket noi
 
 private:
