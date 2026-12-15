@@ -7,9 +7,19 @@ FtpClientCLI::FtpClientCLI() : CmdLineInterface("ftp>")
     initCmd();
 }
 
+// C7: khi thoat chuong trinh (lenh quit), neu con ket noi thi gui QUIT (cho 221)
+FtpClientCLI::~FtpClientCLI()
+{
+    if (client.isConnected())
+    {
+        client.quit();
+        cout << "Da dong ket noi." << endl;
+    }
+}
+
 void FtpClientCLI::initCmd()
 {
-    addCmd("open", CLI_CAST(&FtpClientCLI::doOpen));
+    addCmd("open",   CLI_CAST(&FtpClientCLI::doOpen));
     addCmd("login",  CLI_CAST(&FtpClientCLI::doLogin));
     addCmd("pwd",    CLI_CAST(&FtpClientCLI::doPwd));
     addCmd("cd",     CLI_CAST(&FtpClientCLI::doCd));
@@ -31,7 +41,7 @@ bool FtpClientCLI::checkLoggedIn()
     return true;
 }
 
-
+// Doc 1 dong tu ban phim (bo \r\n cuoi)
 static bool readInput(const char* prompt, string& out)
 {
     char buf[256];
@@ -45,7 +55,7 @@ static bool readInput(const char* prompt, string& out)
     return true;
 }
 
-
+// Doi chuoi thanh so cong 1..65535
 static bool parsePort(const char* s, unsigned short& port)
 {
     char* end;
@@ -56,7 +66,7 @@ static bool parsePort(const char* s, unsigned short& port)
     return true;
 }
 
-
+// C1: ket noi toi Server, cong mac dinh 21
 void FtpClientCLI::doOpen(char* cmd_argv[], int cmd_argc)
 {
     if (cmd_argc != 2 && cmd_argc != 3)
@@ -79,6 +89,7 @@ void FtpClientCLI::doOpen(char* cmd_argv[], int cmd_argc)
         cout << "Khong ket noi duoc toi Server." << endl;
 }
 
+// C1: hoi User; neu Server tra 331 thi hoi Password
 void FtpClientCLI::doLogin(char* cmd_argv[], int cmd_argc)
 {
     if (cmd_argc != 1)
@@ -124,6 +135,7 @@ void FtpClientCLI::doLogin(char* cmd_argv[], int cmd_argc)
         cout << "Dang nhap that bai. Co the dung lenh login de thu lai." << endl;
 }
 
+// C2
 void FtpClientCLI::doPwd(char* cmd_argv[], int cmd_argc)
 {
     if (cmd_argc != 1) { cout << "Cu phap: pwd" << endl; return; }
@@ -135,6 +147,7 @@ void FtpClientCLI::doPwd(char* cmd_argv[], int cmd_argc)
         cout << "Khong lay duoc duong dan." << endl;
 }
 
+// C3 (cd va cwd cung goi ham nay)
 void FtpClientCLI::doCd(char* cmd_argv[], int cmd_argc)
 {
     if (cmd_argc != 2) { cout << "Cu phap: cd <thu muc> (hoac cwd <thu muc>)" << endl; return; }
@@ -145,6 +158,7 @@ void FtpClientCLI::doCd(char* cmd_argv[], int cmd_argc)
         cout << "Khong chuyen duoc thu muc." << endl;
 }
 
+// C4
 void FtpClientCLI::doPut(char* cmd_argv[], int cmd_argc)
 {
     if (cmd_argc != 3) { cout << "Cu phap: put <tep> <thu muc tren Server>" << endl; return; }
@@ -155,6 +169,7 @@ void FtpClientCLI::doPut(char* cmd_argv[], int cmd_argc)
         cout << "Upload that bai." << endl;
 }
 
+// C5: neu khong ghi noi luu thi luu voi ten tep tren Server
 void FtpClientCLI::doGet(char* cmd_argv[], int cmd_argc)
 {
     if (cmd_argc != 2 && cmd_argc != 3)
@@ -179,6 +194,7 @@ void FtpClientCLI::doGet(char* cmd_argv[], int cmd_argc)
         cout << "Tai that bai." << endl;
 }
 
+// C6
 void FtpClientCLI::doRename(char* cmd_argv[], int cmd_argc)
 {
     if (cmd_argc != 3) { cout << "Cu phap: rename <ten cu> <ten moi>" << endl; return; }
@@ -189,6 +205,7 @@ void FtpClientCLI::doRename(char* cmd_argv[], int cmd_argc)
         cout << "Doi ten that bai." << endl;
 }
 
+// C7: gui QUIT, dong ket noi, chuong trinh van chay
 void FtpClientCLI::doClose(char* cmd_argv[], int cmd_argc)
 {
     if (cmd_argc != 1) { cout << "Cu phap: close" << endl; return; }
@@ -215,12 +232,3 @@ void FtpClientCLI::doHelp(char* cmd_argv[], int cmd_argc)
     cout << "quit  (gui QUIT neu dang ket noi, roi thoat)" << endl;
 }
 
-// C7: khi thoat chuong trinh (lenh quit), neu con ket noi thi gui QUIT (cho 221)
-FtpClientCLI::~FtpClientCLI()
-{
-    if (client.isConnected())
-    {
-        client.quit();
-        cout << "Da dong ket noi." << endl;
-    }
-}

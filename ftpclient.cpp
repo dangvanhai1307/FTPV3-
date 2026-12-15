@@ -1,54 +1,100 @@
 #include "ftpclient.h"
 #include <iostream>
 #include <fstream>
-#include <cstdio>
 #include <sstream>
-#include <cstdlib>
-#include <cstring>
-#include <cctype>
-#include <chrono>
 #include <iomanip>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cctype>
 
-typedef std::chrono::steady_clock Clock;
-static const double PROGRESS_INTERVAL = 0.5;   // giay giua 2 lan cap nhat dong tien do
+// ============================================================
+// Phan 1: Ham phu tro
+// ============================================================
 
-static double secondsSince(Clock::time_point t0)
+// Lay ten tep tu duong dan: "C:\\data\\a.txt" hoac "/data/a.txt" -> "a.txt"
+static string baseName(const string& path)
 {
-    return std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - t0).count() / 1e6;
+    size_t pos = path.find_last_of("/\\");
+    return (pos == string::npos) ? path : path.substr(pos + 1);
 }
 
-// "12.50 MB" hoac "820.00 KB" (1 KB = 1024 byte, 1 MB = 1024 KB)
+// Doi so byte sang chuoi de doc: "12.50 MB" hoac "820.00 KB" (1 KB = 1024 byte, 1 MB = 1024 KB)
 static string formatSize(double bytes)
 {
     ostringstream os;
     os << fixed << setprecision(2);
-    if (bytes >= 1024.0 * 1024.0) os << bytes / (1024.0 * 1024.0) << " MB";
-    else                          os << bytes / 1024.0 << " KB";
+    if (bytes >= 1024.0 * 1024.0)
+        os << bytes / (1024.0 * 1024.0) << " MB";
+    else
+        os << bytes / 1024.0 << " KB";
     return os.str();
 }
 
-static string formatSpeed(double bytes, double seconds)
+// Do thoi gian va toc do truyen tep (C4, C5).
+//   start()  : goi ngay sau khi nhan 150 (bat dau truyen du lieu)
+//   update() : goi sau moi khoi du lieu; cu 0.5 giay in 1 dong tien do ghi de bang '\r'
+//   finish() : goi sau khi nhan 226; in tong thoi gian va toc do trung binh
+struct TransferMeter
 {
-    if (seconds <= 0) seconds = 1e-6;                // tranh chia cho 0
-    return formatSize(bytes / seconds) + "/s";
-}
+    typedef std::chrono::steady_clock Clock;
 
-// Dong tien do ghi de len chinh no bang '\r'; fileSize < 0 nghia la khong biet kich thuoc
-static void printProgress(const char* action, unsigned long done, long long fileSize, const string& speed)
-{
-    cout << '\r' << action << ": " << formatSize((double)done);
-    if (fileSize > 0)
-        cout << " / " << formatSize((double)fileSize) << " (" << (int)(done * 100.0 / fileSize) << "%)";
-    cout << ", toc do " << speed << "        " << flush;
-}
+    const char* action;        // "Dang gui" / "Dang nhan"
+    long long   fileSize;      // < 0 neu khong biet kich thuoc (get)
+    Clock::time_point tStart, tLast;
+    unsigned long lastBytes;   // so byte tai lan in truoc
+    bool shown;                // da in dong tien do chua (de xuong dong khi xong)
 
-static void printSummary(const char* action, unsigned long total, double seconds)
-{
-    cout << action << " " << total << " byte trong " << fixed << setprecision(3) << seconds
-         << " giay, toc do trung binh " << formatSpeed((double)total, seconds) << "." << endl;
-    cout.unsetf(ios::fixed);
-    cout << setprecision(6);
-}
+    TransferMeter(const char* act, long long size) : action(act), fileSize(size), lastBytes(0), shown(false) {}
+
+    static double secondsBetween(Clock::time_point a, Clock::time_point b)
+    {
+        double s = std::chrono::duration_cast<std::chrono::microseconds>(b - a).count() / 1e6;
+        return (s > 0) ? s : 1e-6;                       // tranh chia cho 0
+    }
+
+    void start()
+    {
+        tStart = tLast = Clock::now();
+    }
+
+    void update(unsigned long total)
+    {
+        Clock::time_point now = Clock::now();
+        double dt = secondsBetween(tLast, now);
+        if (dt < 0.5)
+            return;
+        // Toc do hien tai = so byte truyen trong 0.5 giay vua qua
+        cout << '\r' << action << ": " << formatSize((double)total);
+        if (fileSize > 0)
+            cout << " / " << formatSize((double)fileSize) << " (" << (int)(total * 100.0 / fileSize) << "%)";
+        cout << ", toc do " << formatSize((total - lastBytes) / dt) << "/s        " << flush;
+        tLast = now;
+        lastBytes = total;
+        shown = true;
+    }
+
+    // Ket thuc dong tien do (neu co) truoc khi in dong khac
+    void endLine()
+    {
+        if (shown)
+            cout << endl;
+        shown = false;
+    }
+
+    void finish(const char* doneText, unsigned long total)
+    {
+        double sec = secondsBetween(tStart, Clock::now());
+        ostringstream os;
+        os << fixed << setprecision(3) << sec;
+        cout << doneText << " " << total << " byte trong " << os.str()
+             << " giay, toc do trung binh " << formatSize(total / sec) << "/s." << endl;
+    }
+};
+
+// ============================================================
+// Phan 2: Kenh du lieu
+// ============================================================
 
 bool FtpDataClient::sendChecked(const char* buffer, unsigned int bufLen)
 {
@@ -64,105 +110,62 @@ bool FtpDataClient::sendChecked(const char* buffer, unsigned int bufLen)
     }
 }
 
+// ============================================================
+// Phan 3: Gui lenh va doc phan hoi tren kenh dieu khien
+// ============================================================
+
 FtpClient::FtpClient()
 {
     loggedIn = false;
 }
 
-
-int FtpClient::readReplyRaw(string& text)
-{
-    char buf[1024];
-    text.clear();
-
-    int n = recvGetLine(buf, sizeof(buf) - 1);
-    if (n <= 0)
-        return -1;
-    buf[n] = '\0';
-    text = buf;
-
-    if (n < 4 || !isdigit((unsigned char)buf[0]) || !isdigit((unsigned char)buf[1]) || !isdigit((unsigned char)buf[2]))
-        return -1;
-
-    int code = atoi(string(buf, 3).c_str());
-
-    if (buf[3] == '-')                      
-    {
-        string prefix(buf, 3);
-        while (true)
-        {
-            n = recvGetLine(buf, sizeof(buf) - 1);
-            if (n <= 0)
-                return -1;
-            buf[n] = '\0';
-            text += buf;
-            if (n >= 4 && strncmp(buf, prefix.c_str(), 3) == 0 && buf[3] == ' ')
-                break;                      
-        }
-    }
-    return code;
-}
-void FtpClient::closeAll()
-{
-    dataClient.close();
-    TcpClient::close();
-    loggedIn = false;
-}
-
-bool FtpClient::requireLogin()
-{
-    if (!loggedIn)
-    {
-        cout << "Chua dang nhap." << endl;
-        return false;
-    }
-    return true;
-}
-
-
-bool FtpClient::prepareTransfer()
-{
-    if (!openPassiveChannel())
-        return false;
-    string reply;
-    int code = sendCommand("TYPE I", reply);
-    if (code != 200)
-    {
-        dataClient.close();
-        return false;
-    }
-    return true;
-}
-
-void FtpClient::printReply(const string& text)
-{
-    string t = text;
-    while (!t.empty() && (t[t.size() - 1] == '\n' || t[t.size() - 1] == '\r'))
-        t.erase(t.size() - 1);
-    if (!t.empty())
-        cout << t << endl;
-}
-
-
+// Doc 1 phan hoi cua Server va in ra man hinh. Tra ve ma 3 chu so, hoac -1 neu mat ket noi.
+// Phan hoi nhieu dong (vd loi chao cua FileZilla):
+//   220-FileZilla Server 0.9.60 beta      <- "ma-" : con dong tiep theo
+//   220 Please visit ...                  <- "ma " : dong cuoi
 int FtpClient::readReply(string& text)
 {
-    int code = readReplyRaw(text);
-    printReply(text);
-    return code;
+    char line[1024];
+    text.clear();
+
+    int n = recvGetLine(line, sizeof(line) - 1);
+    if (n <= 0)
+        return -1;
+    line[n] = '\0';
+    text = line;
+    if (n < 4 || !isdigit((unsigned char)line[0]) || !isdigit((unsigned char)line[1]) || !isdigit((unsigned char)line[2]))
+        return -1;
+    string code3(line, 3);
+
+    if (line[3] == '-')                                  // phan hoi nhieu dong: doc den dong "ma "
+    {
+        while (true)
+        {
+            n = recvGetLine(line, sizeof(line) - 1);
+            if (n <= 0)
+                return -1;
+            line[n] = '\0';
+            text += line;
+            if (n >= 4 && string(line, 3) == code3 && line[3] == ' ')
+                break;
+        }
+    }
+
+    // In ra man hinh (bo "\r\n" cuoi)
+    string shown = text;
+    while (!shown.empty() && (shown[shown.size() - 1] == '\n' || shown[shown.size() - 1] == '\r'))
+        shown.erase(shown.size() - 1);
+    cout << shown << endl;
+
+    return atoi(code3.c_str());
 }
 
-
-static string baseName(const string& path)
-{
-    size_t pos = path.find_last_of("/\\");
-    return (pos == string::npos) ? path : path.substr(pos + 1);
-}
-
+// Gui 1 lenh FTP (them CRLF) va doc phan hoi. Phan hoi da duoc in trong readReply.
 int FtpClient::sendCommand(const string& cmd, string& reply)
 {
     sendStringRequest(cmd + "\r\n");
     int code = readReply(reply);
-    if (code < 0)                       
+    if (code < 0)
     {
         closeAll();
         cout << "Mat ket noi toi Server." << endl;
@@ -170,57 +173,93 @@ int FtpClient::sendCommand(const string& cmd, string& reply)
     return code;
 }
 
+void FtpClient::closeAll()
+{
+    dataClient.close();
+    TcpClient::close();
+    loggedIn = false;
+}
 
+// Mo kenh du lieu Passive (dung chung cho put va get), dung thu tu trong dac ta:
+//   PASV -> 227 (h1,h2,h3,h4,p1,p2), ket noi toi cong p1*256+p2, roi TYPE I -> 200
+bool FtpClient::openDataChannel()
+{
+    string reply;
+    if (sendCommand("PASV", reply) != 227)
+        return false;
+
+    size_t l = reply.find('(');
+    size_t r = reply.find(')');
+    if (l == string::npos || r == string::npos || r < l)
+        return false;
+
+    int v[6];
+    int n = 0;
+    stringstream ss(reply.substr(l + 1, r - l - 1));
+    string part;
+    while (n < 6 && getline(ss, part, ','))
+        v[n++] = atoi(part.c_str());
+    if (n != 6)
+        return false;
+
+    // Ket noi toi host da open (khong dung h1..h4 cua Server)
+    unsigned short port = (unsigned short)(v[4] * 256 + v[5]);
+    dataClient.close();
+    if (!dataClient.open(serverHost, port))
+        return false;
+
+    if (sendCommand("TYPE I", reply) != 200)
+    {
+        dataClient.close();
+        return false;
+    }
+    return true;
+}
+
+// ============================================================
+// Phan 4: Cac chuc nang C1 - C7
+// ============================================================
+
+// C1: Ket noi kenh dieu khien, doc loi chao 220
 bool FtpClient::open(const string& host, unsigned short port)
 {
     loggedIn = false;
     if (!TcpClient::open(host, port))
     {
-        TcpClient::close();               
+        TcpClient::close();
         return false;
     }
     serverHost = host;
 
     string reply;
-    int code = readReply(reply);          
-    if (code != 220)
+    if (readReply(reply) != 220)
     {
         TcpClient::close();
         return false;
     }
     return true;
 }
+
+// C1: USER -> 331 (can mat khau) hoac 230 (dang nhap luon)
 int FtpClient::sendUser(const string& user)
 {
-    if (!isConnected())
-    {
-        cout << "Chua ket noi toi Server" << endl;
-        return -1;
-    }
     string reply;
     int code = sendCommand("USER " + user, reply);
     if (code == 230)
         loggedIn = true;
     return code;
 }
+
+// C1: PASS -> 230 thanh cong, 530 sai tai khoan/mat khau
 bool FtpClient::sendPass(const string& pass)
 {
-    if (!isConnected())
-    {
-        cout << "Chua ket noi toi Server" << endl;
-        return false;
-    }
     string reply;
-    int code = sendCommand("PASS " + pass, reply);
-    if (code == 230)
-    {
+    if (sendCommand("PASS " + pass, reply) == 230)
         loggedIn = true;
-        return true;
-    }
-    return false;
+    return loggedIn;
 }
 
-
+// C1: USER + PASS trong 1 lan goi
 bool FtpClient::login(const string& user, const string& pass)
 {
     int code = sendUser(user);
@@ -231,7 +270,174 @@ bool FtpClient::login(const string& user, const string& pass)
     return sendPass(pass);
 }
 
+// C2: PWD -> 257 "/duong/dan" is current directory.
+bool FtpClient::pwd(string& path)
+{
+    string reply;
+    if (sendCommand("PWD", reply) != 257)
+        return false;
 
+    // Lay phan nam trong cap dau ngoac kep
+    size_t l = reply.find('"');
+    size_t r = reply.rfind('"');
+    if (l != string::npos && r != string::npos && r > l)
+        path = reply.substr(l + 1, r - l - 1);
+    else
+        path = reply;
+    return true;
+}
+
+// C3: CWD <thu muc> -> 250 thanh cong, 550 khong co thu muc
+bool FtpClient::cd(const string& dir)
+{
+    string reply;
+    return sendCommand("CWD " + dir, reply) == 250;
+}
+
+// C4: Upload. PASV, TYPE I, STOR -> 150, gui du lieu, dong kenh du lieu, -> 226
+bool FtpClient::put(const string& localFile, const string& remoteDir)
+{
+    ifstream in(localFile.c_str(), ios::binary);
+    if (!in)
+    {
+        cout << "Khong mo duoc tep cuc bo: " << localFile << endl;
+        return false;
+    }
+    in.seekg(0, ios::end);
+    long long fileSize = (long long)in.tellg();
+    in.seekg(0, ios::beg);
+
+    // Duong dan tren Server = <thu muc Server>/<ten tep>
+    string remotePath = baseName(localFile);
+    if (!remoteDir.empty() && remoteDir != ".")
+    {
+        if (remoteDir[remoteDir.size() - 1] == '/')
+            remotePath = remoteDir + remotePath;
+        else
+            remotePath = remoteDir + "/" + remotePath;
+    }
+
+    if (!openDataChannel())
+        return false;
+
+    string reply;
+    int code = sendCommand("STOR " + remotePath, reply);
+    if (code != 150 && code != 125)
+    {
+        dataClient.close();
+        return false;
+    }
+
+    // Gui tep theo tung khoi 4 KB
+    TransferMeter meter("Dang gui", fileSize);
+    meter.start();
+    char buf[4096];
+    unsigned long total = 0;
+    while (in.read(buf, sizeof(buf)) || in.gcount() > 0)
+    {
+        unsigned int n = (unsigned int)in.gcount();
+        if (!dataClient.sendChecked(buf, n))             // kenh bi ngat: dung gui, Server se tra 426
+        {
+            meter.endLine();
+            cout << "Kenh du lieu bi ngat sau " << total << " byte." << endl;
+            break;
+        }
+        total += n;
+        meter.update(total);
+    }
+    meter.endLine();
+    in.close();
+    dataClient.close();                                  // dong kenh du lieu = bao het tep
+
+    code = readReply(reply);
+    if (code < 0)
+    {
+        closeAll();
+        cout << "Mat ket noi toi Server." << endl;
+        return false;
+    }
+    if (code != 226 && code != 250)
+        return false;
+
+    meter.finish("Da gui", total);
+    return true;
+}
+
+// C5: Download. PASV, TYPE I, RETR -> 150, nhan du lieu den khi Server dong kenh, -> 226
+// Loi giua chung thi xoa tep do dang.
+bool FtpClient::get(const string& remotePath, const string& localPath)
+{
+    if (!openDataChannel())
+        return false;
+
+    string reply;
+    int code = sendCommand("RETR " + remotePath, reply);
+    if (code != 150 && code != 125)                      // vd 550: khong co tep
+    {
+        dataClient.close();
+        return false;
+    }
+
+    // Mo tep cuc bo sau khi Server dong y, de khong xoa trang tep cu khi Server bao loi
+    ofstream out(localPath.c_str(), ios::binary | ios::trunc);
+    if (!out)
+    {
+        cout << "Khong mo duoc tep de ghi: " << localPath << endl;
+        dataClient.close();
+        readReply(reply);
+        return false;
+    }
+
+    // Nhan tep theo tung khoi 4 KB (khong biet kich thuoc nen chi hien so byte)
+    TransferMeter meter("Dang nhan", -1);
+    meter.start();
+    char buf[4096];
+    unsigned long total = 0;
+    bool ok = true;
+    int n;
+    while ((n = dataClient.recvDataBuffer(buf, sizeof(buf))) > 0)
+    {
+        out.write(buf, n);
+        if (!out)                                        // loi ghi dia
+        {
+            ok = false;
+            break;
+        }
+        total += n;
+        meter.update(total);
+    }
+    if (n < 0)                                           // loi nhan du lieu
+        ok = false;
+    meter.endLine();
+    out.close();
+    dataClient.close();
+
+    code = readReply(reply);
+    if (code < 0)
+    {
+        closeAll();
+        cout << "Mat ket noi toi Server." << endl;
+    }
+    if (!ok || (code != 226 && code != 250))           // vd 426: kenh bi ngat giua chung
+    {
+        remove(localPath.c_str());                       // khong giu tep do dang
+        return false;
+    }
+
+    meter.finish("Da nhan", total);
+    return true;
+}
+
+// C6: RNFR <ten cu> -> 350, roi RNTO <ten moi> -> 250
+bool FtpClient::rename(const string& oldName, const string& newName)
+{
+    string reply;
+    if (sendCommand("RNFR " + oldName, reply) != 350)
+        return false;
+    return sendCommand("RNTO " + newName, reply) == 250;
+}
+
+// C7: QUIT -> 221, roi dong ket noi (dong ca khi Server khong tra 221)
 bool FtpClient::quit()
 {
     if (!isConnected())
@@ -240,292 +446,4 @@ bool FtpClient::quit()
     int code = sendCommand("QUIT", reply);
     closeAll();
     return code == 221;
-}
-
-
-bool FtpClient::openPassiveChannel()
-{
-    string reply;
-    int code = sendCommand("PASV", reply);
-    if (code != 227)
-    {
-        return false;
-    }
-    size_t l = reply.find('(');
-    size_t r = reply.find(')');
-    if (l == string::npos || r == string::npos || r < l)
-        return false;
-
-    int v[6];
-    int n = 0;
-    stringstream ss(reply.substr(l + 1, r - l - 1));
-    string luu;
-    while (n < 6 && getline(ss, luu, ','))
-        v[n++] = atoi(luu.c_str());
-    if (n != 6)
-        return false;
-
-    unsigned short port = (unsigned short)(v[4] * 256 + v[5]);
-    dataClient.close();                       
-    return dataClient.open(serverHost, port);
-}
-
-
-
-bool FtpClient::pwd(string& path)
-{
-    if (!loggedIn)
-    {
-        cout << "Chua dang nhap." << endl;
-        return false;
-    }
-
-    string reply;
-    int code = sendCommand("PWD", reply);
-    if (code != 257)
-    {
-        if (code >= 0) cout << reply;
-        return false;
-    }
-
-    size_t l = reply.find('"');
-    size_t r = reply.rfind('"');
-    if (l != string::npos && r != string::npos && r > l)
-        path = reply.substr(l + 1, r - l - 1);
-    else
-        path = reply;
-
-    return true;
-}
-
-
-bool FtpClient::cd(const string& dir)
-{
-    if (!loggedIn)
-    {
-        cout << "Chua dang nhap." << endl;
-        return false;
-    }
-
-    string reply;
-    int code = sendCommand("CWD " + dir, reply);
-    if (code != 250)
-    {
-        if (code >= 0) cout << reply;
-        return false;
-    }
-    return true;
-}
-
-bool FtpClient::put(const string& localFile, const string& remoteDir)
-{
-    if (!loggedIn)
-    {
-        cout << "Chua dang nhap." << endl;
-        return false;
-    }
-
-    ifstream in(localFile.c_str(), ios::binary);
-    if (!in)
-    {
-        cout << "Khong mo duoc tep cuc bo: " << localFile << endl;
-        return false;
-    }
-
-    in.seekg(0, ios::end);
-    long long fileSize = (long long)in.tellg();
-    in.seekg(0, ios::beg);
-
-    size_t pos = localFile.find_last_of("/\\");
-    string fileName = (pos == string::npos) ? localFile : localFile.substr(pos + 1);
-
-    string remotePath;
-    if (remoteDir.empty() || remoteDir == ".")
-        remotePath = fileName;
-    else if (remoteDir[remoteDir.size() - 1] == '/')
-        remotePath = remoteDir + fileName;
-    else
-        remotePath = remoteDir + "/" + fileName;
-
-    if (!openPassiveChannel())
-    {
-        in.close();
-        return false;
-    }
-
-    string reply;
-    int code = sendCommand("TYPE I", reply);
-    if (code != 200)
-    {
-        if (code >= 0) cout << reply;
-        dataClient.close();
-        in.close();
-        return false;
-    }
-
-    code = sendCommand("STOR " + remotePath, reply);
-    if (code != 150 && code != 125)
-    {
-        if (code >= 0) cout << reply;
-        dataClient.close();
-        in.close();
-        return false;
-    }
-
-    char buf[4096];
-    unsigned long total = 0;
-    Clock::time_point tStart = Clock::now();         // bat dau do tu khi nhan 150
-    Clock::time_point tLast = tStart;
-    unsigned long lastBytes = 0;
-    bool shown = false;
-    while (in.read(buf, sizeof(buf)) || in.gcount() > 0)
-    {
-        streamsize n = in.gcount();
-        if (n > 0)
-        {
-            // Kenh du lieu bi ngat giua chung: dung gui ngay, doc phan hoi (426) ben duoi
-            if (!dataClient.sendChecked(buf, (unsigned int)n))
-            {
-                if (shown) cout << endl;
-                shown = false;
-                cout << "Kenh du lieu bi ngat sau " << total << " byte." << endl;
-                break;
-            }
-            total += (unsigned long)n;
-
-            double dt = secondsSince(tLast);
-            if (dt >= PROGRESS_INTERVAL)             // toc do hien tai = byte trong 0.5 giay vua qua
-            {
-                printProgress("Dang gui", total, fileSize, formatSpeed((double)(total - lastBytes), dt));
-                tLast = Clock::now();
-                lastBytes = total;
-                shown = true;
-            }
-        }
-    }
-    if (shown) cout << endl;
-
-    in.close();
-    dataClient.close();
-
-    code = readReply(reply);
-    if (code < 0)
-    {
-        TcpClient::close();
-        loggedIn = false;
-        cout << "Mat ket noi toi Server." << endl;
-        return false;
-    }
-
-    if (code != 226 && code != 250)
-    {
-        cout << reply;
-        return false;
-    }
-
-    printSummary("Da gui", total, secondsSince(tStart));   // ket thuc do khi nhan 226
-    return true;
-}
-
-
-bool FtpClient::get(const string& remotePath, const string& localPath)
-{
-    if (!requireLogin())
-        return false;
-    string reply;
-
-    if (!prepareTransfer())
-        return false;
-    int code;
-
-    code = sendCommand("RETR " + remotePath, reply);
-    if (code != 150 && code != 125)
-    {
-        dataClient.close();
-        return false;
-    }
-
-    ofstream out(localPath.c_str(), ios::binary | ios::trunc);
-    if (!out)
-    {
-        cout << "Khong mo duoc tep de ghi: " << localPath << endl;
-        dataClient.close();
-        readReply(reply);                 
-        return false;
-    }
-
-    char buf[4096];
-    int n;
-    unsigned long total = 0;
-    bool ok = true;
-    Clock::time_point tStart = Clock::now();         // bat dau do tu khi nhan 150
-    Clock::time_point tLast = tStart;
-    unsigned long lastBytes = 0;
-    bool shown = false;
-    while ((n = dataClient.recvDataBuffer(buf, sizeof(buf))) > 0)
-    {
-        out.write(buf, n);
-        if (!out)
-        {
-            ok = false;
-            break;
-        }
-        total += (unsigned long)n;
-
-        double dt = secondsSince(tLast);
-        if (dt >= PROGRESS_INTERVAL)                 // khong biet kich thuoc tep (khong dung SIZE): chi hien so byte
-        {
-            printProgress("Dang nhan", total, -1, formatSpeed((double)(total - lastBytes), dt));
-            tLast = Clock::now();
-            lastBytes = total;
-            shown = true;
-        }
-    }
-    if (shown) cout << endl;
-    if (n < 0)
-        ok = false;
-    out.close();
-    dataClient.close();
-
-    code = readReply(reply);
-    if (code < 0)
-    {
-        closeAll();                      
-        cout << "Mat ket noi toi Server." << endl;
-    }
-    if (!ok || (code != 226 && code != 250))
-    {
-        remove(localPath.c_str());        
-        return false;
-    }
-
-    printSummary("Da nhan", total, secondsSince(tStart));  // ket thuc do khi nhan 226
-    return true;
-}
-
-
-bool FtpClient::rename(const string& oldName, const string& newName)
-{
-    if (!loggedIn)
-    {
-        cout << "Chua dang nhap." << endl;
-        return false;
-    }
-
-    string reply;
-    int code = sendCommand("RNFR " + oldName, reply);
-    if (code != 350)
-    {
-        if (code >= 0) cout << reply;
-        return false;
-    }
-
-    code = sendCommand("RNTO " + newName, reply);
-    if (code != 250)
-    {
-        if (code >= 0) cout << reply;
-        return false;
-    }
-
-    return true;
 }
