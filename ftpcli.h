@@ -13,6 +13,7 @@ private:
 public:
     FtpClientCLI();
     virtual void initCmd();
+    ~FtpClientCLI();
 
 private:
     void doOpen(char* cmd_argv[], int cmd_argc);

@@ -6,10 +6,17 @@
 using namespace std;
 
 
+// Kenh du lieu: them ham gui co bao loi, khong sua TcpClient cua thu vien
+class FtpDataClient : public TcpClient
+{
+public:
+    bool sendChecked(const char* buffer, unsigned int bufLen);
+};
+
 class FtpClient : public TcpClient
 {
 private:
-    TcpClient dataClient; 
+    FtpDataClient dataClient; 
     string serverHost;      
     bool loggedIn;          
 
