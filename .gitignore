@@ -77,3 +77,6 @@ Testing/
 # Visual Studio custom output dirs (from FtpClient.vcxproj)
 bin/
 obj/
+/docs
+/graphify-out
+/CLAUDE.md
