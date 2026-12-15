@@ -52,3 +52,8 @@ Layered, each layer inheriting from or wrapping the one below:
 - `main.cpp`: constructs `FtpClientCLI` and calls `run()`.
 
 To add a command: add the protocol method on `FtpClient` (using `sendCommand` and checking the expected reply code), add a `doX` handler in `FtpClientCLI`, register it in `initCmd()`, and list it in `doHelp()`.
+
+## Quy tắc viết code
+- Không thêm comment vào code khi viết hoặc sửa.
+- Không xóa hay sửa comment có sẵn trừ khi tôi yêu cầu.
+- Đặt tên biến, hàm, lớp rõ nghĩa để không cần comment.
