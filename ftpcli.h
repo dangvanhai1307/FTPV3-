@@ -24,6 +24,7 @@ private:
     void doPut(char* cmd_argv[], int cmd_argc);           // C4 put <tep> <thu muc Server>
     void doGet(char* cmd_argv[], int cmd_argc);           // C5 get <duong dan Server> [noi luu]
     void doRename(char* cmd_argv[], int cmd_argc);        // C6 rename <ten cu> <ten moi>
+    void doList(char* cmd_argv[], int cmd_argc);
     void doClose(char* cmd_argv[], int cmd_argc);         // C7 close
     void doHelp(char* cmd_argv[], int cmd_argc);
     bool checkLoggedIn();

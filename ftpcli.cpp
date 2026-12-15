@@ -35,6 +35,7 @@ void FtpClientCLI::initCmd()
     addCmd("put",    CLI_CAST(&FtpClientCLI::doPut));
     addCmd("get",    CLI_CAST(&FtpClientCLI::doGet));
     addCmd("rename", CLI_CAST(&FtpClientCLI::doRename));
+    addCmd("list",   CLI_CAST(&FtpClientCLI::doList));
     addCmd("close",  CLI_CAST(&FtpClientCLI::doClose));
     addCmd("help",   CLI_CAST(&FtpClientCLI::doHelp));
 }
@@ -283,6 +284,15 @@ void FtpClientCLI::doRename(char* cmd_argv[], int cmd_argc)
         cout << "Doi ten that bai." << endl;
 }
 
+void FtpClientCLI::doList(char* cmd_argv[], int cmd_argc)
+{
+    if (cmd_argc != 1 && cmd_argc != 2) { cout << "Cu phap: list [thu muc]" << endl; return; }
+    if (!checkLoggedIn()) return;
+    string remoteDir = (cmd_argc == 2) ? cmd_argv[1] : "";
+    if (!client.list(remoteDir))
+        cout << "Khong lay duoc danh sach." << endl;
+}
+
 // C7: gui QUIT, dong ket noi, chuong trinh van chay
 void FtpClientCLI::doClose(char* cmd_argv[], int cmd_argc)
 {
@@ -305,6 +315,7 @@ void FtpClientCLI::doHelp(char* cmd_argv[], int cmd_argc)
     cout << "put <tep> <thu muc tren Server>" << endl;
     cout << "get <duong dan Server> [noi luu]" << endl;
     cout << "rename <ten cu> <ten moi>" << endl;
+    cout << "list [thu muc]" << endl;
     cout << "close" << endl;
     cout << "help" << endl;
     cout << "quit  (gui QUIT neu dang ket noi, roi thoat)" << endl;
