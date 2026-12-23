@@ -10,6 +10,7 @@ using namespace std;
 class FtpDataClient : public TcpClient
 {
 public:
+    void setTimeout(int seconds);
     bool sendChecked(const char* buffer, unsigned int bufLen);
 };
 
