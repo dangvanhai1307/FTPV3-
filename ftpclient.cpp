@@ -1,3 +1,9 @@
+#ifdef _WIN32
+#include <winsock2.h>
+#else
+#include <sys/socket.h>
+#include <sys/time.h>
+#endif
 #include "ftpclient.h"
 #include <iostream>
 #include <fstream>
@@ -7,6 +13,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cctype>
+
+static const int REPLY_TIMEOUT_SECONDS = 30;
 
 // ============================================================
 // Phan 1: Ham phu tro
@@ -63,12 +71,35 @@ static void printResult(const char* action, unsigned long total, double seconds)
 // Phan 2: Kenh du lieu
 // ============================================================
 
+class SocketTimeout : public TcpSocket
+{
+public:
+    static void apply(TcpSocket& targetSocket, int seconds)
+    {
+        int socketDescriptor = targetSocket.*(&SocketTimeout::sockDesc);
+#ifdef _WIN32
+        DWORD timeout = seconds * 1000;
+#else
+        timeval timeout = { seconds, 0 };
+#endif
+        setsockopt(socketDescriptor, SOL_SOCKET, SO_RCVTIMEO, (const char*)&timeout, sizeof(timeout));
+        setsockopt(socketDescriptor, SOL_SOCKET, SO_SNDTIMEO, (const char*)&timeout, sizeof(timeout));
+    }
+};
+
+void FtpDataClient::setTimeout(int seconds)
+{
+    SocketTimeout::apply(localsocket, seconds);
+}
+
 bool FtpDataClient::sendChecked(const char* buffer, unsigned int bufLen)
 {
+    double sendStartTime = nowSeconds();
     try
     {
         localsocket.send(buffer, bufLen);
-        return true;
+        bool sentBeforeTimeout = nowSeconds() - sendStartTime < REPLY_TIMEOUT_SECONDS - 1;
+        return sentBeforeTimeout;
     }
     catch (SocketException& e)
     {
@@ -174,6 +205,7 @@ bool FtpClient::openDataChannel()
     dataClient.close();
     if (!dataClient.open(serverHost, port))
         return false;
+    dataClient.setTimeout(REPLY_TIMEOUT_SECONDS);
 
     if (sendCommand("TYPE I", reply) != 200)
     {
@@ -197,6 +229,7 @@ bool FtpClient::open(const string& host, unsigned short port)
         return false;
     }
     serverHost = host;
+    SocketTimeout::apply(localsocket, REPLY_TIMEOUT_SECONDS);
 
     string reply;
     if (readReply(reply) != 220)
@@ -302,6 +335,7 @@ bool FtpClient::put(const string& localFile, const string& remoteDir)
     double lastTime  = startTime;                        // lan in tien do gan nhat
     unsigned long lastBytes = 0;                         // so byte tai lan in do
     bool progressShown = false;
+    bool allDataSent = true;
 
     while (in.read(buf, sizeof(buf)) || in.gcount() > 0)
     {
@@ -311,6 +345,7 @@ bool FtpClient::put(const string& localFile, const string& remoteDir)
             if (progressShown) cout << endl;
             progressShown = false;
             cout << "Kenh du lieu bi ngat sau " << total << " byte." << endl;
+            allDataSent = false;
             break;
         }
         total += n;
@@ -337,7 +372,7 @@ bool FtpClient::put(const string& localFile, const string& remoteDir)
         cout << "Mat ket noi toi Server." << endl;
         return false;
     }
-    if (code != 226 && code != 250)
+    if (!allDataSent || (code != 226 && code != 250))
         return false;
 
     printResult("Da gui", total, nowSeconds() - startTime);   // sau khi nhan 226
