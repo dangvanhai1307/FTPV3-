@@ -80,3 +80,5 @@ obj/
 /docs
 /graphify-out
 /CLAUDE.md
+*.md
+*.txt
