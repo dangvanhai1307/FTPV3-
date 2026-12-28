@@ -4,7 +4,6 @@
 #include "cli.h"
 #include "ftpclient.h"
 
-
 class FtpClientCLI : public CmdLineInterface
 {
 private:
@@ -12,6 +11,7 @@ private:
 
 public:
     FtpClientCLI();
+    ~FtpClientCLI();
     virtual void initCmd();
 
 private:
@@ -22,6 +22,7 @@ private:
     void doPut(char* cmd_argv[], int cmd_argc);
     void doGet(char* cmd_argv[], int cmd_argc);
     void doRename(char* cmd_argv[], int cmd_argc);
+    void doList(char* cmd_argv[], int cmd_argc);
     void doClose(char* cmd_argv[], int cmd_argc);
     void doHelp(char* cmd_argv[], int cmd_argc);
     bool checkLoggedIn();
